@@ -130,7 +130,7 @@ struct Stream[target: CompilationTarget](Deinitable, Movable):
         return self._queue.supports_batching()
 
     def set_batch_limit(self, limit: UInt32) raises HALError:
-        """Set the compute submission limit. One submits immediately.
+        """Set the submission limit to 0 (adaptive), 1 (immediate), or 2–2048.
 
         Raises if the optional capability is absent.
         Driver errors raise and leave the previous limit unchanged.

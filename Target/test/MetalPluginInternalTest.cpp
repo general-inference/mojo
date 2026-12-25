@@ -700,4 +700,29 @@ TEST_F(MetalBatchTest, FlagPublishesPartialBatch) {
   flag = nullptr;
 }
 
+TEST_F(MetalBatchTest, AdaptiveStartsSmallAndHonorsFixedOverride) {
+  ASSERT_EQ(M_driver_queue_set_batch_limit_v1(queue, 0),
+            M_DRIVER_STATUS_SUCCESS);
+  ASSERT_EQ(M_driver_flag_create(context, &flag), M_DRIVER_STATUS_SUCCESS);
+  ASSERT_EQ(
+      M_driver_queue_wait_flag(queue, flag, 1, M_DRIVER_FLAG_CONDITION_GEQ),
+      M_DRIVER_STATUS_SUCCESS);
+  for (int i = 0; i < 4; i++)
+    ASSERT_EQ(dispatch(queue), M_DRIVER_STATUS_SUCCESS);
+  EXPECT_EQ(queue->mTimelineSeq, 1u);
+  // The first batch cannot finish until the host signals the flag.
+  for (int i = 0; i < 7; i++)
+    ASSERT_EQ(dispatch(queue), M_DRIVER_STATUS_SUCCESS);
+  EXPECT_EQ(queue->mTimelineSeq, 1u);
+  ASSERT_EQ(M_driver_queue_set_batch_limit_v1(queue, 1),
+            M_DRIVER_STATUS_SUCCESS);
+  EXPECT_EQ(queue->mTimelineSeq, 2u);
+  ASSERT_EQ(dispatch(queue), M_DRIVER_STATUS_SUCCESS);
+  EXPECT_EQ(queue->mTimelineSeq, 3u);
+  unblockQueue();
+  EXPECT_EQ(*counter(), 12u);
+  EXPECT_EQ(M_driver_flag_destroy(context, flag), M_DRIVER_STATUS_SUCCESS);
+  flag = nullptr;
+}
+
 } // namespace

@@ -404,7 +404,8 @@ typedef M_driver_status_t (*M_driver_queue_create_with_priority_func_ptr_t)(
 
 /**
  * Optional queue_batch_v1 group. Limit the number of compute dispatches
- * per submission. One (default) submits immediately. A successful change
+ * per submission. Zero selects adaptive batching, one (the default) submits
+ * immediately, and 2 through 2048 select fixed limits. A successful change
  * submits any pending batch first. The implementation may submit earlier.
  * Public events, synchronization and queue destruction submit pending work
  * even when the producer goes idle. Use flush_v1 before waiting outside HAL.

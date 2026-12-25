@@ -560,6 +560,14 @@ M_driver_queue::execute(M_driver_function_t function,
       return context->device->driver->status.create(
           "Failed to create compute command encoder");
     encoder->waitForFence(mOrderingFence.get());
+    // Sample once per encoder. After an idle period, submit a small first
+    // batch to get the GPU started. Coalesce more while work is outstanding.
+    currentLimit = batchLimit;
+    if (currentLimit == 0) {
+      bool idle = !mLastCommitted ||
+                  mLastCommitted->status() >= MTL::CommandBufferStatusCompleted;
+      currentLimit = idle ? 4 : 8;
+    }
     pendingBuffer = NS::RetainPtr(cmdBuffer);
     pendingEncoder = NS::RetainPtr(encoder);
   }
@@ -586,7 +594,7 @@ M_driver_queue::execute(M_driver_function_t function,
   MTL::Size threadgroupSize = toSize(config->config.gpu.block);
   encoder->dispatchThreadgroups(gridSize, threadgroupSize);
 
-  if (++batchCount >= batchLimit || isolated)
+  if (++batchCount >= currentLimit || isolated)
     flushCompute();
   return M_DRIVER_STATUS_SUCCESS;
 }
@@ -970,7 +978,7 @@ M_driver_status_t M_driver_queue_set_batch_limit_v1(M_driver_queue_t queue,
                                                     uint32_t limit) {
   if (M_driver_status_t status = checkArgs(queue))
     return status;
-  if (limit < 1 || limit > 2048)
+  if (limit > 2048)
     return M_DRIVER_STATUS_INVALID_ARG;
   std::lock_guard<std::mutex> guard(queue->mMutex);
   if (queue->mNativeHandleExported && limit != 1)

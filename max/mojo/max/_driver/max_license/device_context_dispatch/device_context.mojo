@@ -1155,7 +1155,7 @@ struct DeviceContext[target: CompilationTarget = default_accelerator()](
             return self._impl._stream[].supports_batching()
 
     def set_batch_limit(self, limit: UInt32) raises:
-        """Set the compute submission limit. One submits immediately.
+        """Set the submission limit to 0 (adaptive), 1 (immediate), or 2–2048.
 
         Raises if the optional capability is absent.
         Driver errors raise and leave the previous limit unchanged.

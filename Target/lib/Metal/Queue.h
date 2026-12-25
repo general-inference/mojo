@@ -111,5 +111,6 @@ struct M_driver_queue {
   NS::SharedPtr<MTL::ComputeCommandEncoder> pendingEncoder{};
   unsigned batchCount = 0;
   unsigned batchLimit = 1;
+  unsigned currentLimit = 1;
   void flushCompute();
 };
