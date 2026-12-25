@@ -56,6 +56,7 @@ from .base import (
     RawPluginCurrentContext,
     RawPluginHostFunc,
     RawPluginQueuePriority,
+    RawPluginQueueBatchV1,
 )
 
 # ===-----------------------------------------------------------------------===#
@@ -608,6 +609,7 @@ struct RawPlugin(Movable):
     var current_context: OptionalReg[RawPluginCurrentContext]
     var host_func: OptionalReg[RawPluginHostFunc]
     var queue_priority: OptionalReg[RawPluginQueuePriority]
+    var queue_batch_v1: OptionalReg[RawPluginQueueBatchV1]
 
     def __init__(
         out self, var lib: OwnedDLHandle, *, name: String, so_path: String
@@ -624,6 +626,9 @@ struct RawPlugin(Movable):
             self._lib, so_path
         )
         self.host_func = load_optional[RawPluginHostFunc](self._lib, so_path)
+        self.queue_batch_v1 = load_optional[RawPluginQueueBatchV1](
+            self._lib, so_path
+        )
         self.queue_priority = load_optional[RawPluginQueuePriority](
             self._lib, so_path
         )

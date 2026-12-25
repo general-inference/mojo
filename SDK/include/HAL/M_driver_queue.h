@@ -402,6 +402,27 @@ M_driver_queue_create_with_priority(M_driver_context_t context,
 typedef M_driver_status_t (*M_driver_queue_create_with_priority_func_ptr_t)(
     M_driver_context_t context, int32_t priority, M_driver_queue_t *queue);
 
+/**
+ * Optional queue_batch_v1 group. Limit the number of compute dispatches
+ * per submission. One (default) submits immediately. A successful change
+ * submits any pending batch first. The implementation may submit earlier.
+ * Public events, synchronization and queue destruction submit pending work
+ * even when the producer goes idle. Use flush_v1 before waiting outside HAL.
+ * A native handle export flushes and disables batching for that queue.
+ * Returns INVALID_ARG for an invalid limit, UNSUPPORTED if unavailable.
+ */
+M_DRIVER_API_EXPORT
+M_driver_status_t M_driver_queue_set_batch_limit_v1(M_driver_queue_t queue,
+                                                    uint32_t limit);
+typedef M_driver_status_t (*M_driver_queue_set_batch_limit_v1_func_ptr_t)(
+    M_driver_queue_t queue, uint32_t limit);
+
+/** Submit pending compute without waiting for completion. Idempotent. */
+M_DRIVER_API_EXPORT
+M_driver_status_t M_driver_queue_flush_v1(M_driver_queue_t queue);
+typedef M_driver_status_t (*M_driver_queue_flush_v1_func_ptr_t)(
+    M_driver_queue_t queue);
+
 #ifdef __cplusplus
 }
 #endif

@@ -502,3 +502,19 @@ struct RawPluginQueuePriority(HALSymbolGroup, TrivialRegisterPassable):
             queue: OutParam[QueueHandle, _],
         ) thin abi(.c) -> PluginResultCode,
     ]
+
+
+struct RawPluginQueueBatchV1(HALSymbolGroup, TrivialRegisterPassable):
+    """Optional compute batching. Load both operations or neither."""
+
+    comptime manifest_group = "queue_batch_v1"
+    comptime manifest_required = False
+
+    var queue_set_batch_limit_v1: HALFunction[
+        "M_driver_queue_set_batch_limit_v1",
+        def(queue: QueueHandle, limit: UInt32) thin abi(.c) -> PluginResultCode,
+    ]
+    var queue_flush_v1: HALFunction[
+        "M_driver_queue_flush_v1",
+        def(queue: QueueHandle) thin abi(.c) -> PluginResultCode,
+    ]

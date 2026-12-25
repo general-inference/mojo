@@ -322,6 +322,12 @@ const ArgumentCase kCases[] = {
      [](Fixture &t) { return t.queue_destroy(t.context, nullptr); }},
     {"queue_synchronize_null_queue", kBadQueue,
      [](Fixture &t) { return t.queue_synchronize(nullptr); }},
+    {"queue_set_batch_limit_v1_null_queue", kBadQueue,
+     [](Fixture &t) { return t.queue_set_batch_limit_v1(nullptr, 1); },
+     &DriverPluginTest::queue_batch_v1_group},
+    {"queue_flush_v1_null_queue", kBadQueue,
+     [](Fixture &t) { return t.queue_flush_v1(nullptr); },
+     &DriverPluginTest::queue_batch_v1_group},
     {"queue_is_stream_null_queue", kBadQueue,
      [](Fixture &t) {
        bool isStream = false;

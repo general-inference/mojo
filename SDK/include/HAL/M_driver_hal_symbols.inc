@@ -118,6 +118,11 @@ M_DRIVER_HAL_GROUP(queue_priority, 0)
 M_DRIVER_HAL_SYMBOL(queue_priority, context_queue_priority_range)
 M_DRIVER_HAL_SYMBOL(queue_priority, queue_create_with_priority)
 
+// M_driver_queue.h: bounded compute submission and explicit progress.
+M_DRIVER_HAL_GROUP(queue_batch_v1, 0)
+M_DRIVER_HAL_SYMBOL(queue_batch_v1, queue_set_batch_limit_v1)
+M_DRIVER_HAL_SYMBOL(queue_batch_v1, queue_flush_v1)
+
 // M_driver_memory.h: allocation and free ordered on a queue.
 M_DRIVER_HAL_GROUP(memory_async, 0)
 M_DRIVER_HAL_SYMBOL(memory_async, memory_alloc_async)
