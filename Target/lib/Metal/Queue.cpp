@@ -99,6 +99,19 @@ bool M_driver_queue::allDonatedWaitsCarried() const {
                      [](const DonatedWait &w) { return w.carried; });
 }
 
+void M_driver_queue::flushCompute() {
+  if (!pendingEncoder)
+    return;
+  auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+  pendingEncoder->updateFence(mOrderingFence.get());
+  pendingEncoder->endEncoding();
+  commitWithTimeline(pendingBuffer.get());
+  ++mCommitSeq;
+  pendingBuffer.reset();
+  pendingEncoder.reset();
+  batchCount = 0;
+}
+
 void M_driver_queue::commitWithTimeline(MTL::CommandBuffer *cb) {
   cb->encodeSignalEvent(mTimeline.get(), ++mTimelineSeq);
   cb->commit();
@@ -116,6 +129,7 @@ M_driver_status_t M_driver_queue::drainPriorWork() {
   uint64_t seq = 0;
   {
     std::lock_guard<std::mutex> lock(mMutex);
+    flushCompute();
     if (mCommitSeq == mDrainedSeq)
       return M_DRIVER_STATUS_SUCCESS;
     seq = mCommitSeq;
@@ -256,6 +270,7 @@ M_driver_status_t M_driver_queue::enqueueBlit(MTL::Buffer *dst,
                                               uint64_t srcOffset,
                                               uint64_t size) {
   std::lock_guard<std::mutex> lock(mMutex);
+  flushCompute();
 
   MTL::CommandBuffer *cmdBuffer = mCommandQueue->commandBuffer();
   if (cmdBuffer == nullptr)
@@ -422,6 +437,7 @@ M_driver_status_t M_driver_queue::fillMemory(M_driver_memory_t dst,
   }
 
   std::lock_guard<std::mutex> lock(mMutex);
+  flushCompute();
   MTL::CommandBuffer *cmdBuffer = mCommandQueue->commandBuffer();
   if (cmdBuffer == nullptr)
     return context->device->driver->status.create(
@@ -520,27 +536,42 @@ M_driver_queue::execute(M_driver_function_t function,
       function->mayPrint ? context->printLogState() : nullptr;
 
   std::lock_guard<std::mutex> lock(mMutex);
+  const bool isolated = logState || sharedMemBytes || mNativeHandleExported;
+  if (isolated)
+    flushCompute();
+  if (!pendingEncoder) {
+    MTL::CommandBuffer *cmdBuffer = nullptr;
+    if (logState) {
+      MTL::CommandBufferDescriptor *desc =
+          MTL::CommandBufferDescriptor::alloc()->init();
+      desc->setLogState(logState);
+      cmdBuffer = mCommandQueue->commandBuffer(desc);
+      desc->release();
+    } else {
+      cmdBuffer = mCommandQueue->commandBuffer();
+    }
+    if (cmdBuffer == nullptr)
+      return context->device->driver->status.create(
+          "Failed to create command buffer");
 
-  MTL::CommandBuffer *cmdBuffer = nullptr;
-  if (logState) {
-    MTL::CommandBufferDescriptor *desc =
-        MTL::CommandBufferDescriptor::alloc()->init();
-    desc->setLogState(logState);
-    cmdBuffer = mCommandQueue->commandBuffer(desc);
-    desc->release();
-  } else {
-    cmdBuffer = mCommandQueue->commandBuffer();
+    encodeDonatedWaits(cmdBuffer);
+    MTL::ComputeCommandEncoder *encoder = cmdBuffer->computeCommandEncoder();
+    if (encoder == nullptr)
+      return context->device->driver->status.create(
+          "Failed to create compute command encoder");
+    encoder->waitForFence(mOrderingFence.get());
+    // Sample once per encoder. After an idle period, submit a small first
+    // batch to get the GPU started. Coalesce more while work is outstanding.
+    currentLimit = batchLimit;
+    if (currentLimit == 0) {
+      bool idle = !mLastCommitted ||
+                  mLastCommitted->status() >= MTL::CommandBufferStatusCompleted;
+      currentLimit = idle ? 4 : 8;
+    }
+    pendingBuffer = NS::RetainPtr(cmdBuffer);
+    pendingEncoder = NS::RetainPtr(encoder);
   }
-  if (cmdBuffer == nullptr)
-    return context->device->driver->status.create(
-        "Failed to create command buffer");
-
-  encodeDonatedWaits(cmdBuffer);
-  MTL::ComputeCommandEncoder *encoder = cmdBuffer->computeCommandEncoder();
-  if (encoder == nullptr)
-    return context->device->driver->status.create(
-        "Failed to create compute command encoder");
-  encoder->waitForFence(mOrderingFence.get());
+  auto *encoder = pendingEncoder.get();
   encoder->setComputePipelineState(function->pipelineState.get());
 
   for (uint32_t i = 0; i < function->argumentCount; ++i) {
@@ -563,11 +594,8 @@ M_driver_queue::execute(M_driver_function_t function,
   MTL::Size threadgroupSize = toSize(config->config.gpu.block);
   encoder->dispatchThreadgroups(gridSize, threadgroupSize);
 
-  encoder->updateFence(mOrderingFence.get());
-  encoder->endEncoding();
-
-  commitWithTimeline(cmdBuffer);
-  mCommitSeq += 1;
+  if (++batchCount >= currentLimit || isolated)
+    flushCompute();
   return M_DRIVER_STATUS_SUCCESS;
 }
 
@@ -592,6 +620,7 @@ M_driver_status_t M_driver_queue::freeAsync(M_driver_memory_t memory) {
       NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
 
   std::lock_guard<std::mutex> lock(mMutex);
+  flushCompute();
 
   MTL::CommandBuffer *cmdBuffer = mCommandQueue->commandBuffer();
   if (cmdBuffer == nullptr)
@@ -622,6 +651,9 @@ M_driver_status_t M_driver_queue::recordEvent(M_driver_event_t event) {
 
   std::lock_guard<std::mutex> lock(mMutex);
 
+  // A consumer can be on a different queue, even in a different context.
+  // It must make progress without another call on this queue.
+  flushCompute();
   // Signpost unless a wait is not on the timeline yet, or the host must wait.
   if (!event->sharedEvent && !mNativeHandleExported &&
       allDonatedWaitsCarried()) {
@@ -673,6 +705,7 @@ M_driver_status_t M_driver_queue::waitForEvents(M_driver_event_t *events,
       NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
 
   std::lock_guard<std::mutex> lock(mMutex);
+  flushCompute();
 
   // Capture each external's value now (CUDA capture-at-call semantics).
   for (uint32_t i = 0; i < numEvents; ++i) {
@@ -719,6 +752,7 @@ M_driver_queue::waitFlag(M_driver_flag_t flag, uint64_t value,
     return M_DRIVER_STATUS_SUCCESS;
 
   std::lock_guard<std::mutex> lock(mMutex);
+  flushCompute();
   // Every later command buffer encodes the wait until a signal satisfies it.
   // The entry's reference keeps the event alive past M_driver_flag_destroy
   // and M_driver_flag_reset.
@@ -743,6 +777,7 @@ M_driver_status_t M_driver_queue::signalFlag(M_driver_flag_t flag,
       NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
 
   std::lock_guard<std::mutex> lock(mMutex);
+  flushCompute();
 
   MTL::CommandBuffer *cmdBuffer = mCommandQueue->commandBuffer();
   if (cmdBuffer == nullptr)
@@ -863,6 +898,8 @@ M_driver_status_t M_driver_queue_record_event(M_driver_queue_t queue,
                                               M_driver_event_t event) {
   if (M_driver_status_t status = checkArgs(queue, event))
     return status;
+  if (event->device != queue->context->device->mDevice)
+    return M_DRIVER_STATUS_UNSUPPORTED;
   return queue->recordEvent(event);
 }
 
@@ -873,6 +910,14 @@ M_driver_status_t M_driver_queue_wait_for_events(M_driver_queue_t queue,
     return status;
   if (events == nullptr)
     return M_DRIVER_STATUS_BAD_EVENT;
+  // Validate all entries before changing the queue. A plain MTLEvent can
+  // be shared between contexts on one device, but not across devices.
+  for (uint32_t i = 0; i < num_events; ++i) {
+    if (!events[i])
+      return M_DRIVER_STATUS_BAD_EVENT;
+    if (events[i]->device != queue->context->device->mDevice)
+      return M_DRIVER_STATUS_UNSUPPORTED;
+  }
   return queue->waitForEvents(events, num_events);
 }
 
@@ -907,6 +952,9 @@ M_driver_status_t M_driver_queue_property(M_driver_queue_t queue,
   if (M_driver_status_t status = checkArgs(queue, property_name, value))
     return status;
   if (llvm::StringRef(property_name) == M_DRIVER_QUEUE_PROPERTY_NATIVE_HANDLE) {
+    std::lock_guard<std::mutex> guard(queue->mMutex);
+    queue->flushCompute();
+    queue->batchLimit = 1;
     queue->mNativeHandleExported = true;
     *static_cast<uint64_t *>(value) =
         reinterpret_cast<uint64_t>(queue->mCommandQueue.get());
@@ -919,6 +967,31 @@ M_driver_status_t M_driver_queue_is_stream(M_driver_queue_t queue,
                                            bool *is_stream) {
   if (M_driver_status_t status = checkArgs(queue, is_stream))
     return status;
-  *is_stream = false;
+  // Serial compute encoders order dispatches within a batch. The queue
+  // fence orders compute, fills and copies across encoders. Pageable
+  // copies drain first. Stream therefore needs no synthetic chain events.
+  *is_stream = true;
+  return M_DRIVER_STATUS_SUCCESS;
+}
+
+M_driver_status_t M_driver_queue_set_batch_limit_v1(M_driver_queue_t queue,
+                                                    uint32_t limit) {
+  if (M_driver_status_t status = checkArgs(queue))
+    return status;
+  if (limit > 2048)
+    return M_DRIVER_STATUS_INVALID_ARG;
+  std::lock_guard<std::mutex> guard(queue->mMutex);
+  if (queue->mNativeHandleExported && limit != 1)
+    return M_DRIVER_STATUS_UNSUPPORTED;
+  queue->flushCompute();
+  queue->batchLimit = limit;
+  return M_DRIVER_STATUS_SUCCESS;
+}
+
+M_driver_status_t M_driver_queue_flush_v1(M_driver_queue_t queue) {
+  if (M_driver_status_t status = checkArgs(queue))
+    return status;
+  std::lock_guard<std::mutex> guard(queue->mMutex);
+  queue->flushCompute();
   return M_DRIVER_STATUS_SUCCESS;
 }

@@ -186,6 +186,7 @@ std::vector<M_driver_context::PendingWork> M_driver_context::inFlightWork() {
   std::lock_guard<std::mutex> lock(queuesMutex);
   for (M_driver_queue_t queue : queues) {
     std::lock_guard<std::mutex> queueLock(queue->mMutex);
+    queue->flushCompute();
     if (queue->mLastCommitted && !completed(queue->mLastCommitted.get()))
       pending.push_back({queue->mRetireList, queue->mLastCommitted});
   }
@@ -224,6 +225,7 @@ void M_driver_context::unregisterQueue(M_driver_queue_t queue) {
   std::lock_guard<std::mutex> lock(queuesMutex);
   queues.erase(std::remove(queues.begin(), queues.end(), queue), queues.end());
   std::lock_guard<std::mutex> queueLock(queue->mMutex);
+  queue->flushCompute();
   if (queue->mLastCommitted && !completed(queue->mLastCommitted.get()))
     destroyedQueueWork.push_back({queue->mRetireList, queue->mLastCommitted});
 }

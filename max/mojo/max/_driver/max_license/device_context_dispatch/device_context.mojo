@@ -1147,6 +1147,35 @@ struct DeviceContext[target: CompilationTarget = default_accelerator()](
     # Methods
     # ===-------------------------------------------------------------------===#
 
+    def supports_batching(self) -> Bool:
+        """Return whether the plugin exports queue_batch_v1."""
+        comptime if use_legacy_backend():
+            return False
+        else:
+            return self._impl._stream[].supports_batching()
+
+    def set_batch_limit(self, limit: UInt32) raises:
+        """Set the submission limit to 0 (adaptive), 1 (immediate), or 2–2048.
+
+        Raises if the optional capability is absent.
+        Driver errors raise and leave the previous limit unchanged.
+        """
+        comptime if use_legacy_backend():
+            raise Error("legacy runtime does not support queue batching")
+        else:
+            self._impl._stream[].set_batch_limit(limit)
+
+    def flush_batch(self) raises:
+        """Submit any pending compute without waiting for completion.
+
+        Raises if the optional capability is absent.
+        Driver errors raise and leave the previous limit unchanged.
+        """
+        comptime if use_legacy_backend():
+            raise Error("legacy runtime does not support queue batching")
+        else:
+            self._impl._stream[].flush_batch()
+
     def synchronize(self) raises:
         """Synchronizes the device context, waiting for all enqueued operations
         to complete.

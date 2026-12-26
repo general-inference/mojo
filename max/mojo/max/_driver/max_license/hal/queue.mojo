@@ -100,6 +100,26 @@ struct Queue[target: CompilationTarget](Deinitable, Movable):
     # Methods
     # ===-------------------------------------------------------------------===#
 
+    def supports_batching(self) -> Bool:
+        """Return whether the plugin exports queue_batch_v1."""
+        return self._raw[].supports_batching()
+
+    def set_batch_limit(self, limit: UInt32) raises HALError:
+        """Set the submission limit to 0 (adaptive), 1 (immediate), or 2–2048.
+
+        Raises if the optional capability is absent.
+        Driver errors raise and leave the previous limit unchanged.
+        """
+        self._raw[].set_batch_limit(self._handle, limit)
+
+    def flush_batch(self) raises HALError:
+        """Submit any pending compute without waiting for completion.
+
+        Raises if the optional capability is absent.
+        Driver errors raise and leave the previous limit unchanged.
+        """
+        self._raw[].flush_batch(self._handle)
+
     def extensions[
         origin: ImmOrigin, //
     ](ref[origin] self) -> ref[origin] Self.HALExtensions:

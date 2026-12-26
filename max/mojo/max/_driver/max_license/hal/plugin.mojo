@@ -345,6 +345,41 @@ struct RawDriver(Movable):
     # Queue operations
     # ===-------------------------------------------------------------------===#
 
+    def supports_batching(self) -> Bool:
+        """Return whether the plugin exports queue_batch_v1."""
+        return Bool(self._raw.queue_batch_v1)
+
+    def set_batch_limit(
+        self, queue: QueueHandle, limit: UInt32
+    ) raises HALError:
+        if case .some(group) = self._raw.queue_batch_v1:
+            var status = group.queue_set_batch_limit_v1.get()(queue, limit)
+            if status != STATUS_SUCCESS:
+                var err = self.get_status_message(status)
+                raise HALError(
+                    err.status,
+                    message=String(t"queue batch limit: {err.message}"),
+                )
+            return
+        raise HALError(
+            STATUS_UNKNOWN_SYMBOL,
+            message="plugin does not export queue_batch_v1",
+        )
+
+    def flush_batch(self, queue: QueueHandle) raises HALError:
+        if case .some(group) = self._raw.queue_batch_v1:
+            var status = group.queue_flush_v1.get()(queue)
+            if status != STATUS_SUCCESS:
+                var err = self.get_status_message(status)
+                raise HALError(
+                    err.status, message=String(t"queue flush: {err.message}")
+                )
+            return
+        raise HALError(
+            STATUS_UNKNOWN_SYMBOL,
+            message="plugin does not export queue_batch_v1",
+        )
+
     def create_queue(
         self, context: ContextHandle, *, priority_hint: Int32 = 0
     ) raises HALError -> QueueHandle:

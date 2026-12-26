@@ -105,4 +105,12 @@ struct M_driver_queue {
   NS::SharedPtr<MTL::CommandBuffer> mLastCommitted{};
   // This queue's list in the context's `retireLists`. Set at registration.
   uint64_t mRetireList = 0;
+
+  // Guarded by mMutex. No event may refer to an uncommitted value.
+  NS::SharedPtr<MTL::CommandBuffer> pendingBuffer{};
+  NS::SharedPtr<MTL::ComputeCommandEncoder> pendingEncoder{};
+  unsigned batchCount = 0;
+  unsigned batchLimit = 1;
+  unsigned currentLimit = 1;
+  void flushCompute();
 };
